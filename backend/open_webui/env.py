@@ -3,7 +3,6 @@ import importlib.metadata
 import ipaddress
 import json
 import logging
-import math
 import os
 import pkgutil
 import re
@@ -858,24 +857,13 @@ def _parse_trusted_email_header_allow_ips():
 
 
 def _parse_jwks_cache_ttl():
-    value = os.getenv('WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL', '5m').strip()
-    pattern = r'(\d+(?:\.\d+)?)(ms|s|m|h|d|w)'
-    matches = list(re.finditer(pattern, value))
-    if not matches or ''.join(match.group(0) for match in matches) != value:
-        raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL must be a positive duration such as 5m or 1h')
-
-    units = {
-        'ms': 0.001,
-        's': 1,
-        'm': 60,
-        'h': 60 * 60,
-        'd': 60 * 60 * 24,
-        'w': 60 * 60 * 24 * 7,
-    }
-    seconds = sum(float(match.group(1)) * units[match.group(2)] for match in matches)
-    if not math.isfinite(seconds) or not 0 < seconds <= 60 * 60 * 24:
+    try:
+        seconds = int(os.getenv('WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL', '300').strip())
+    except ValueError as e:
+        raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL must be a number of seconds') from e
+    if not 0 < seconds <= 60 * 60 * 24:
         raise SystemExit(
-            'WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL must be greater than zero and no more than 24h'
+            'WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL must be greater than zero and no more than 86400'
         )
     return seconds
 
