@@ -512,7 +512,11 @@ async def get_socket_session_user(sid: str, *, wait_for_disconnect: bool = True)
     """Session user from this worker's local Socket.IO store; only locally connected sids are ever looked up."""
     try:
         session = await sio.get_session(sid)
-        if session.get('user') and await get_verified_user_by_token(session.get('token', ''), REDIS):
+        environ = sio.get_environ(sid) or {}
+        scope = environ.get('asgi.scope') or {}
+        if session.get('user') and await get_verified_user_by_token(
+            session.get('token', ''), REDIS, scope=scope
+        ):
             return session['user']
     except Exception:
         log.debug('Socket authentication expired for %s', sid)
@@ -678,7 +682,7 @@ async def connect(sid, environ, auth):
         scope = (environ or {}).get('asgi.scope') or {}
         fastapi_app = scope.get('app')
         redis = getattr(getattr(fastapi_app, 'state', None), 'redis', None) or REDIS
-        user = await get_verified_user_by_token(auth['token'], redis)
+        user = await get_verified_user_by_token(auth['token'], redis, scope=scope)
 
         if user:
             socket_user = {
@@ -710,7 +714,7 @@ async def user_join(sid, data):
     scope = environ.get('asgi.scope') or {}
     fastapi_app = scope.get('app')
     redis = getattr(getattr(fastapi_app, 'state', None), 'redis', None) or REDIS
-    user = await get_verified_user_by_token(auth['token'], redis)
+    user = await get_verified_user_by_token(auth['token'], redis, scope=scope)
     if not user:
         return
 
@@ -835,7 +839,7 @@ async def join_channel(sid, data):
     scope = environ.get('asgi.scope') or {}
     fastapi_app = scope.get('app')
     redis = getattr(getattr(fastapi_app, 'state', None), 'redis', None) or REDIS
-    user = await get_verified_user_by_token(auth['token'], redis)
+    user = await get_verified_user_by_token(auth['token'], redis, scope=scope)
     if not user:
         return
 
@@ -858,7 +862,7 @@ async def join_note(sid, data):
     scope = environ.get('asgi.scope') or {}
     fastapi_app = scope.get('app')
     redis = getattr(getattr(fastapi_app, 'state', None), 'redis', None) or REDIS
-    user = await get_verified_user_by_token(auth['token'], redis)
+    user = await get_verified_user_by_token(auth['token'], redis, scope=scope)
     if not user:
         return
 

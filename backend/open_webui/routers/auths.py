@@ -76,6 +76,7 @@ from open_webui.utils.auth import (
     get_verified_user,
     invalidate_token,
     validate_password,
+    validate_trusted_email_header,
     verify_password,
 )
 from open_webui.utils.groups import apply_default_group_assignment
@@ -693,6 +694,7 @@ async def signin(
             raise HTTPException(status.HTTP_400_BAD_REQUEST, detail=ERROR_MESSAGES.INVALID_TRUSTED_HEADER)
 
         email = request.headers[WEBUI_AUTH_TRUSTED_EMAIL_HEADER].lower()
+        await validate_trusted_email_header(request, email)
         name = email
 
         if WEBUI_AUTH_TRUSTED_NAME_HEADER:

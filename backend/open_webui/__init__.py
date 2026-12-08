@@ -7,6 +7,9 @@ from typing import Annotated
 
 import typer
 import uvicorn
+from open_webui.utils.proxy_headers import install_direct_peer_proxy_headers_middleware
+
+install_direct_peer_proxy_headers_middleware()
 
 app = typer.Typer()
 mfa_app = typer.Typer(help='Manage multi-factor authentication.')
