@@ -55,6 +55,7 @@ from pytz import UTC
 from redis.asyncio import Redis
 from redis.exceptions import RedisClusterException, RedisError
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.requests import HTTPConnection
 
 log = logging.getLogger(__name__)
 
@@ -661,7 +662,7 @@ async def get_verified_user_by_token(token: str, redis=None, request=None, scope
         return None
 
     if request is None and scope is not None:
-        request = Request(scope)
+        request = HTTPConnection(scope)
     if decoded.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled and request is None:
         return None
     if request is not None and WEBUI_AUTH_TRUSTED_EMAIL_HEADER:

@@ -25,7 +25,7 @@ class TrustedHeaderValidator:
         allow_ip_networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (),
         assertion_header: str | None = None,
         jwks_url: str | None = None,
-        jwks_cache_ttl: float = 300,
+        jwks_cache_ttl: int = 300,
         audience: str | None = None,
         algorithms: tuple[str, ...] = ('RS256',),
         issuer: str | None = None,
@@ -61,13 +61,13 @@ class TrustedHeaderValidator:
 
     def _validate_source_ip(self, scope: dict[str, Any]) -> None:
         extensions = scope.get('extensions', {})
-        client = extensions['open_webui.direct_peer'] if 'open_webui.direct_peer' in extensions else scope.get('client')
+        client = extensions.get('open_webui.direct_peer')
         if not client:
             raise TrustedHeaderValidationError('Request source address is unavailable')
 
         try:
             address = ipaddress.ip_address(client[0])
-        except (IndexError, KeyError, TypeError, ValueError) as e:
+        except (IndexError, TypeError, ValueError) as e:
             raise TrustedHeaderValidationError('Invalid request source address') from e
 
         candidates = [address]
