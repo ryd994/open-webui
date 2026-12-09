@@ -87,25 +87,6 @@ async def validate_trusted_email_header(request: Request, email: str) -> None:
         ) from None
 
 
-async def validate_trusted_header_session(request, user: UserModel, claims: dict) -> None:
-    if not WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
-        return
-
-    trusted_email = request.headers.get(WEBUI_AUTH_TRUSTED_EMAIL_HEADER, '').lower()
-    if claims.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled:
-        if not trusted_email:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=ERROR_MESSAGES.INVALID_TRUSTED_HEADER,
-            )
-        await validate_trusted_email_header(request, trusted_email)
-    if trusted_email and user.email != trusted_email:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail='User mismatch. Please sign in again.',
-        )
-
-
 def verify_signature(payload: str, signature: str) -> bool:
     """
     Verifies the HMAC signature of the received payload.
@@ -539,7 +520,20 @@ async def get_current_user(
                     detail='Invalid token',
                 )
             else:
-                await validate_trusted_header_session(request, user, data)
+                if WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
+                    trusted_email = request.headers.get(WEBUI_AUTH_TRUSTED_EMAIL_HEADER, '').lower()
+                    if data.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled:
+                        if not trusted_email:
+                            raise HTTPException(
+                                status_code=status.HTTP_401_UNAUTHORIZED,
+                                detail=ERROR_MESSAGES.INVALID_TRUSTED_HEADER,
+                            )
+                        await validate_trusted_email_header(request, trusted_email)
+                    if trusted_email and user.email != trusted_email:
+                        raise HTTPException(
+                            status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail='User mismatch. Please sign in again.',
+                        )
 
                 # Add user info to current span
                 if ENABLE_OTEL:
@@ -670,9 +664,15 @@ async def get_verified_user_by_token(token: str, redis=None, request=None, scope
         request = Request(scope)
     if decoded.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled and request is None:
         return None
-    if request is not None:
+    if request is not None and WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
         try:
-            await validate_trusted_header_session(request, user, decoded)
+            trusted_email = request.headers.get(WEBUI_AUTH_TRUSTED_EMAIL_HEADER, '').lower()
+            if decoded.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled:
+                if not trusted_email:
+                    return None
+                await validate_trusted_email_header(request, trusted_email)
+            if trusted_email and user.email != trusted_email:
+                return None
         except HTTPException:
             return None
 
