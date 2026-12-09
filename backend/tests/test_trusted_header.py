@@ -7,16 +7,13 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
-from open_webui.utils.proxy_headers import DirectPeerProxyHeadersMiddleware
 from open_webui.utils.trusted_header import TrustedHeaderValidationError, TrustedHeaderValidator
 
 
 class Request:
-    def __init__(self, headers=None, *, client=None, direct_peer=None):
+    def __init__(self, headers=None, *, client=None):
         self.headers = headers or {}
-        self.scope = {'client': client, 'extensions': {}}
-        if direct_peer is not None:
-            self.scope['extensions']['open_webui.direct_peer'] = direct_peer
+        self.client = client
 
 
 def networks(*values: str):
@@ -36,30 +33,27 @@ def assertion(private_key, kid: str, email='user@example.com', **claims):
 
 
 @pytest.mark.asyncio
-async def test_allow_ip_uses_direct_peer_instead_of_forwarded_client():
+async def test_allow_ip_uses_uvicorn_client_ip():
     validator = TrustedHeaderValidator(allow_ip_networks=networks('10.0.0.0/8', '2001:db8::/32'))
 
     await validator.validate(
-        Request(client=('198.51.100.20', 1234), direct_peer=('10.0.0.2', 4321)),
+        Request(client=('10.0.0.2', 4321)),
         'user@example.com',
     )
 
     with pytest.raises(TrustedHeaderValidationError):
         await validator.validate(
-            Request(client=('10.0.0.2', 1234), direct_peer=('198.51.100.20', 4321)),
+            Request(client=('198.51.100.20', 1234)),
             'user@example.com',
         )
 
     await validator.validate(
-        Request(client=('198.51.100.20', 1234), direct_peer=('2001:db8::1', 4321)),
+        Request(client=('2001:db8::1', 4321)),
         'user@example.com',
     )
 
     with pytest.raises(TrustedHeaderValidationError):
-        await validator.validate(
-            Request(client=('10.0.0.2', 1234)),
-            'user@example.com',
-        )
+        await validator.validate(Request(client=None), 'user@example.com')
 
 
 @pytest.mark.asyncio
@@ -99,12 +93,12 @@ async def test_jwt_assertion_validates_jwks_signature_claims_and_email():
     await validator.validate(
         Request(
             headers={'X-JWT-Assertion': f'Bearer {token}'},
-            direct_peer=('10.0.0.2', 4321),
+            client=('10.0.0.2', 4321),
         ),
         'USER@example.com',
     )
     await validator.validate(
-        Request(headers={'X-JWT-Assertion': token}, direct_peer=('10.0.0.2', 4321)),
+        Request(headers={'X-JWT-Assertion': token}, client=('10.0.0.2', 4321)),
         'user@example.com',
     )
 
@@ -268,24 +262,3 @@ async def test_jwks_fetch_failure_is_rejected():
             Request(headers={'X-JWT-Assertion': assertion(private_key, 'key-1')}),
             'user@example.com',
         )
-
-
-@pytest.mark.asyncio
-async def test_proxy_headers_preserve_direct_peer_before_rewrite():
-    captured_scope = None
-
-    async def app(scope, receive, send):
-        nonlocal captured_scope
-        captured_scope = scope
-
-    middleware = DirectPeerProxyHeadersMiddleware(app, trusted_hosts='10.0.0.0/8')
-    scope = {
-        'type': 'http',
-        'client': ('10.0.0.10', 1234),
-        'headers': [(b'x-forwarded-for', b'198.51.100.20')],
-    }
-
-    await middleware(scope, None, None)
-
-    assert captured_scope['client'] == ('198.51.100.20', 0)
-    assert captured_scope['extensions']['open_webui.direct_peer'] == ('10.0.0.10', 1234)

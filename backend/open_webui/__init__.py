@@ -7,9 +7,6 @@ from typing import Annotated
 
 import typer
 import uvicorn
-from open_webui.utils.proxy_headers import install_direct_peer_proxy_headers_middleware
-
-install_direct_peer_proxy_headers_middleware()
 
 app = typer.Typer()
 mfa_app = typer.Typer(help='Manage multi-factor authentication.')
@@ -90,7 +87,7 @@ def serve(
         'open_webui.main:app',
         host=host,
         port=port,
-        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '*'),
+        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '127.0.0.1'),
         workers=UVICORN_WORKERS,
         ws_per_message_deflate=UVICORN_WS_PER_MESSAGE_DEFLATE,
         loop=loop,
@@ -110,7 +107,7 @@ def dev(
         host=host,
         port=port,
         reload=reload,
-        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '*'),
+        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '127.0.0.1'),
         ws_per_message_deflate=UVICORN_WS_PER_MESSAGE_DEFLATE,
     )
 

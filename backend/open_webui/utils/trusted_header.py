@@ -50,14 +50,12 @@ class TrustedHeaderValidator:
 
     async def validate(self, request, expected_email: str) -> None:
         if self.allow_ip_networks:
-            self._validate_source_ip(request.scope)
+            self._validate_source_ip(request.client)
 
         if self.assertion_header:
             await self._validate_assertion(request, expected_email)
 
-    def _validate_source_ip(self, scope: dict[str, Any]) -> None:
-        extensions = scope.get('extensions', {})
-        client = extensions.get('open_webui.direct_peer')
+    def _validate_source_ip(self, client) -> None:
         if not client:
             raise TrustedHeaderValidationError('Request source address is unavailable')
 
