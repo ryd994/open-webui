@@ -1,5 +1,6 @@
 import datetime as dt
 import importlib.metadata
+import ipaddress
 import json
 import logging
 import os
@@ -12,6 +13,7 @@ import traceback
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import markdown
@@ -840,6 +842,109 @@ WEBUI_AUTH_TRUSTED_EMAIL_HEADER = os.getenv('WEBUI_AUTH_TRUSTED_EMAIL_HEADER', N
 WEBUI_AUTH_TRUSTED_NAME_HEADER = os.getenv('WEBUI_AUTH_TRUSTED_NAME_HEADER', None)
 WEBUI_AUTH_TRUSTED_GROUPS_HEADER = os.getenv('WEBUI_AUTH_TRUSTED_GROUPS_HEADER', None)
 WEBUI_AUTH_TRUSTED_ROLE_HEADER = os.getenv('WEBUI_AUTH_TRUSTED_ROLE_HEADER', None)
+
+
+def _parse_trusted_email_header_allow_ips():
+    value = os.getenv('WEBUI_AUTH_TRUSTED_EMAIL_HEADER_ALLOW_IPS', '')
+    networks = []
+    for entry in (item.strip() for item in value.split(',')):
+        if not entry:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError as e:
+            raise SystemExit(f'Invalid WEBUI_AUTH_TRUSTED_EMAIL_HEADER_ALLOW_IPS entry: {entry}') from e
+    return tuple(networks)
+
+
+def _parse_jwks_cache_ttl():
+    try:
+        seconds = int(os.getenv('WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL', '300').strip())
+    except ValueError as e:
+        raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL must be a number of seconds') from e
+    if not 0 < seconds <= 60 * 60 * 24:
+        raise SystemExit(
+            'WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL must be greater than zero and no more than 86400'
+        )
+    return seconds
+
+
+WEBUI_AUTH_TRUSTED_EMAIL_HEADER_ALLOW_IPS = _parse_trusted_email_header_allow_ips()
+_jwt_assertion_header = os.getenv('WEBUI_AUTH_JWT_ASSERTION_HEADER')
+WEBUI_AUTH_JWT_ASSERTION_HEADER = _jwt_assertion_header.strip() if _jwt_assertion_header else None
+WEBUI_AUTH_JWT_ASSERTION_JWKS_URL = (os.getenv('WEBUI_AUTH_JWT_ASSERTION_JWKS_URL') or '').strip() or None
+WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL = _parse_jwks_cache_ttl()
+WEBUI_AUTH_JWT_ASSERTION_AUDIENCE = (os.getenv('WEBUI_AUTH_JWT_ASSERTION_AUDIENCE') or '').strip() or None
+WEBUI_AUTH_JWT_ASSERTION_ISSUER = (os.getenv('WEBUI_AUTH_JWT_ASSERTION_ISSUER') or '').strip() or None
+WEBUI_AUTH_JWT_ASSERTION_EMAIL_CLAIM = os.getenv('WEBUI_AUTH_JWT_ASSERTION_EMAIL_CLAIM', 'email').strip()
+
+_JWT_ASSERTION_ASYMMETRIC_ALGORITHMS = {
+    'RS256',
+    'RS384',
+    'RS512',
+    'PS256',
+    'PS384',
+    'PS512',
+    'ES256',
+    'ES384',
+    'ES512',
+    'EdDSA',
+}
+_jwt_algorithm_names = {name.upper(): name for name in _JWT_ASSERTION_ASYMMETRIC_ALGORITHMS}
+_jwt_algorithm_entries = [
+    algorithm.strip().upper()
+    for algorithm in os.getenv('WEBUI_AUTH_JWT_ASSERTION_ALGORITHMS', 'RS256').split(',')
+    if algorithm.strip()
+]
+if not _jwt_algorithm_entries or any(algorithm not in _jwt_algorithm_names for algorithm in _jwt_algorithm_entries):
+    raise SystemExit(
+        'WEBUI_AUTH_JWT_ASSERTION_ALGORITHMS must contain only supported asymmetric JWT algorithms'
+    )
+WEBUI_AUTH_JWT_ASSERTION_ALGORITHMS = tuple(
+    _jwt_algorithm_names[algorithm] for algorithm in dict.fromkeys(_jwt_algorithm_entries)
+)
+
+if WEBUI_AUTH_TRUSTED_EMAIL_HEADER_ALLOW_IPS and not WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
+    raise SystemExit(
+        'WEBUI_AUTH_TRUSTED_EMAIL_HEADER_ALLOW_IPS requires WEBUI_AUTH_TRUSTED_EMAIL_HEADER'
+    )
+
+if _jwt_assertion_header is not None and not WEBUI_AUTH_JWT_ASSERTION_HEADER:
+    raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_HEADER cannot be empty')
+
+if WEBUI_AUTH_JWT_ASSERTION_HEADER:
+    if not WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
+        raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_HEADER requires WEBUI_AUTH_TRUSTED_EMAIL_HEADER')
+    if not WEBUI_AUTH_JWT_ASSERTION_JWKS_URL:
+        raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_JWKS_URL is required when JWT assertion validation is enabled')
+    try:
+        jwks_url = urlsplit(WEBUI_AUTH_JWT_ASSERTION_JWKS_URL)
+        valid_jwks_url = (
+            jwks_url.scheme in {'http', 'https'}
+            and bool(jwks_url.hostname)
+            and not jwks_url.username
+            and not jwks_url.password
+            and not jwks_url.fragment
+        )
+    except ValueError:
+        valid_jwks_url = False
+    if not valid_jwks_url:
+        raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_JWKS_URL must be a valid HTTP(S) URL without a fragment')
+    if not WEBUI_AUTH_JWT_ASSERTION_EMAIL_CLAIM:
+        raise SystemExit('WEBUI_AUTH_JWT_ASSERTION_EMAIL_CLAIM cannot be empty')
+elif any(
+    (
+        WEBUI_AUTH_JWT_ASSERTION_JWKS_URL,
+        WEBUI_AUTH_JWT_ASSERTION_AUDIENCE,
+        WEBUI_AUTH_JWT_ASSERTION_ISSUER,
+        os.getenv('WEBUI_AUTH_JWT_ASSERTION_ALGORITHMS'),
+        os.getenv('WEBUI_AUTH_JWT_ASSERTION_EMAIL_CLAIM'),
+        os.getenv('WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL'),
+    )
+):
+    raise SystemExit(
+        'JWT assertion configuration requires WEBUI_AUTH_JWT_ASSERTION_HEADER'
+    )
 
 # Custom header name for API key authentication.  Defaults to 'x-api-key'.
 # Useful when Open WebUI sits behind a reverse proxy / API gateway that

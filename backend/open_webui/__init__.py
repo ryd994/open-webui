@@ -87,7 +87,7 @@ def serve(
         'open_webui.main:app',
         host=host,
         port=port,
-        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '*'),
+        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '127.0.0.1'),
         workers=UVICORN_WORKERS,
         ws_per_message_deflate=UVICORN_WS_PER_MESSAGE_DEFLATE,
         loop=loop,
@@ -107,7 +107,7 @@ def dev(
         host=host,
         port=port,
         reload=reload,
-        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '*'),
+        forwarded_allow_ips=os.getenv('FORWARDED_ALLOW_IPS', '127.0.0.1'),
         ws_per_message_deflate=UVICORN_WS_PER_MESSAGE_DEFLATE,
     )
 

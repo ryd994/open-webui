@@ -21,6 +21,7 @@ from fastapi import BackgroundTasks, Depends, HTTPException, Request, Response, 
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from open_webui.constants import ERROR_MESSAGES
 from open_webui.env import (
+    AIOHTTP_CLIENT_SESSION_SSL,
     ENABLE_OTEL,
     ENABLE_PASSWORD_VALIDATION,
     LICENSE_BLOB,
@@ -30,7 +31,15 @@ from open_webui.env import (
     REDIS_KEY_PREFIX,
     STATIC_DIR,
     TRUSTED_SIGNATURE_KEY,
+    WEBUI_AUTH_JWT_ASSERTION_ALGORITHMS,
+    WEBUI_AUTH_JWT_ASSERTION_AUDIENCE,
+    WEBUI_AUTH_JWT_ASSERTION_EMAIL_CLAIM,
+    WEBUI_AUTH_JWT_ASSERTION_HEADER,
+    WEBUI_AUTH_JWT_ASSERTION_ISSUER,
+    WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL,
+    WEBUI_AUTH_JWT_ASSERTION_JWKS_URL,
     WEBUI_AUTH_TRUSTED_EMAIL_HEADER,
+    WEBUI_AUTH_TRUSTED_EMAIL_HEADER_ALLOW_IPS,
     WEBUI_SECRET_KEY,
     pk,
 )
@@ -40,6 +49,7 @@ from open_webui.models.users import UserModel, Users
 from open_webui.utils.access_control import has_permission
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.misc import parse_duration
+from open_webui.utils.trusted_header import TrustedHeaderValidationError, TrustedHeaderValidator
 from pydantic import ValidationError
 from pytz import UTC
 from redis.asyncio import Redis
@@ -51,8 +61,30 @@ log = logging.getLogger(__name__)
 SESSION_SECRET = WEBUI_SECRET_KEY
 ALGORITHM = 'HS256'
 PASSWORD_BCRYPT_MAX_BYTES = 72
+trusted_header_validator = TrustedHeaderValidator(
+    allow_ip_networks=WEBUI_AUTH_TRUSTED_EMAIL_HEADER_ALLOW_IPS,
+    assertion_header=WEBUI_AUTH_JWT_ASSERTION_HEADER,
+    jwks_url=WEBUI_AUTH_JWT_ASSERTION_JWKS_URL,
+    jwks_cache_ttl=WEBUI_AUTH_JWT_ASSERTION_JWKS_CACHE_TTL,
+    audience=WEBUI_AUTH_JWT_ASSERTION_AUDIENCE,
+    algorithms=WEBUI_AUTH_JWT_ASSERTION_ALGORITHMS,
+    issuer=WEBUI_AUTH_JWT_ASSERTION_ISSUER,
+    email_claim=WEBUI_AUTH_JWT_ASSERTION_EMAIL_CLAIM,
+    ssl=AIOHTTP_CLIENT_SESSION_SSL,
+)
 
 # Auth Utils
+
+
+async def validate_trusted_email_header(request: Request, email: str) -> None:
+    try:
+        await trusted_header_validator.validate(request, email)
+    except TrustedHeaderValidationError:
+        log.warning('Rejected invalid trusted email header authentication request')
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=ERROR_MESSAGES.INVALID_TRUSTED_HEADER,
+        ) from None
 
 
 def verify_signature(payload: str, signature: str) -> bool:
