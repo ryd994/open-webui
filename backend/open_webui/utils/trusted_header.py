@@ -48,10 +48,6 @@ class TrustedHeaderValidator:
         self._last_jwks_fetch_at = 0.0
         self._jwks_lock = asyncio.Lock()
 
-    @property
-    def enabled(self) -> bool:
-        return bool(self.allow_ip_networks or self.assertion_header)
-
     async def validate(self, request, expected_email: str) -> None:
         if self.allow_ip_networks:
             self._validate_source_ip(request.scope)

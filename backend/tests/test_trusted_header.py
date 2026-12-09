@@ -9,7 +9,6 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 from open_webui.utils.proxy_headers import DirectPeerProxyHeadersMiddleware
 from open_webui.utils.trusted_header import TrustedHeaderValidationError, TrustedHeaderValidator
-from starlette.requests import HTTPConnection
 
 
 class Request:
@@ -61,19 +60,6 @@ async def test_allow_ip_uses_direct_peer_instead_of_forwarded_client():
             Request(client=('10.0.0.2', 1234)),
             'user@example.com',
         )
-
-
-def test_http_connection_supports_websocket_scope():
-    connection = HTTPConnection(
-        {
-            'type': 'websocket',
-            'headers': [],
-            'client': ('10.0.0.2', 4321),
-            'extensions': {'open_webui.direct_peer': ('10.0.0.2', 4321)},
-        }
-    )
-
-    assert connection.scope['type'] == 'websocket'
 
 
 @pytest.mark.asyncio

@@ -55,7 +55,6 @@ from pytz import UTC
 from redis.asyncio import Redis
 from redis.exceptions import RedisClusterException, RedisError
 from sqlalchemy.exc import SQLAlchemyError
-from starlette.requests import HTTPConnection
 
 log = logging.getLogger(__name__)
 
@@ -523,13 +522,6 @@ async def get_current_user(
             else:
                 if WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
                     trusted_email = request.headers.get(WEBUI_AUTH_TRUSTED_EMAIL_HEADER, '').lower()
-                    if data.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled:
-                        if not trusted_email:
-                            raise HTTPException(
-                                status_code=status.HTTP_401_UNAUTHORIZED,
-                                detail=ERROR_MESSAGES.INVALID_TRUSTED_HEADER,
-                            )
-                        await validate_trusted_email_header(request, trusted_email)
                     if trusted_email and user.email != trusted_email:
                         raise HTTPException(
                             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -651,7 +643,7 @@ def get_verified_user(user=Depends(get_current_user)):
     return user
 
 
-async def get_verified_user_by_token(token: str, redis=None, request=None, scope=None):
+async def get_verified_user_by_token(token: str, redis=None):
     """Resolve a verified user from a raw token, for WebSocket handshakes that run outside the HTTP dependency chain."""
     decoded = decode_token(token)
     if decoded is None or 'id' not in decoded:
@@ -660,22 +652,6 @@ async def get_verified_user_by_token(token: str, redis=None, request=None, scope
     user = await get_token_user(decoded, redis)
     if user is None or user.role not in VERIFIED_USER_ROLES:
         return None
-
-    if request is None and scope is not None:
-        request = HTTPConnection(scope)
-    if decoded.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled and request is None:
-        return None
-    if request is not None and WEBUI_AUTH_TRUSTED_EMAIL_HEADER:
-        try:
-            trusted_email = request.headers.get(WEBUI_AUTH_TRUSTED_EMAIL_HEADER, '').lower()
-            if decoded.get('auth_method') == 'trusted_header' and trusted_header_validator.enabled:
-                if not trusted_email:
-                    return None
-                await validate_trusted_email_header(request, trusted_email)
-            if trusted_email and user.email != trusted_email:
-                return None
-        except HTTPException:
-            return None
 
     return user
 
@@ -708,7 +684,7 @@ async def get_optional_verified_user_from_request(request: Request):
             user = await get_current_user_by_api_key(request, token)
             return user if user.role in VERIFIED_USER_ROLES else None
 
-        return await get_verified_user_by_token(token, getattr(request.app.state, 'redis', None), request=request)
+        return await get_verified_user_by_token(token, getattr(request.app.state, 'redis', None))
     except HTTPException:
         return None
 

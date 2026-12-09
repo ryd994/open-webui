@@ -856,7 +856,7 @@ async def _resolve_machine_access(ws: WebSocket, server_id: str, token: str):
         return None
 
     try:
-        user = await get_verified_user_by_token(token, getattr(ws.app.state, 'redis', None), request=ws)
+        user = await get_verified_user_by_token(token, getattr(ws.app.state, 'redis', None))
         if user is None:
             await ws.close(code=4001, reason='Invalid token')
             return None
